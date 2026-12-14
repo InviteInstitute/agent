@@ -1,34 +1,39 @@
-# API Reference
+# API reference
 
-The API is FastAPI, under `/v1`, in `server/agent/api.py` and `server/agent/app.py`. Every `/v1`
-route except the gate's own needs the Turnstile cookie or a valid study ticket. Without one it
-answers 403 with `{"error": "turnstile_required"}`, and the page shows the check.
+FastAPI routes live in `server/agent/api.py` and `server/agent/app.py`.
+With [Turnstile](../concepts/architecture.md#the-gate) enabled, `/v1` requires a verified cookie or valid study ticket except on the verification route.
+A failed browser check returns 403 with `{"error":"turnstile_required"}`.
 
-A student is named in the path as `{environment}/students/{student_id}`. Environments that need a
-class code take it as `?class_code=`. For `zany-study`, the `X-Study-Ticket` header must name the
-same participant and study code, or the route answers 403.
+Student routes start with `/v1/{environment}/students/{student_id}`.
+Add `?class_code=…` for ZANY. For `zany-study`, the code and ID must match the
+[study ticket](../concepts/atlas-study.md#the-ticket) or the request returns 403.
 
 ## Routes
 
-| Method and path | What it does |
+| Method and path | Result |
 | --- | --- |
-| `GET /healthz` | `{"status": "ok"}` once the database answers. Outside the gate. |
-| `POST /v1/turnstile/verify/` | checks a Turnstile token with Cloudflare and sets the cookie |
-| `GET /v1/ping` | `{"ok": true}`. The page calls it on load, so the check shows before the student acts. |
-| `GET /v1/environments` | the environments this site serves for the sign-in form, and whether spoken questions are on |
-| `GET /v1/{environment}/students/{student_id}` | signs a student in. Returns the frame, the current session and its chat. |
-| `POST /v1/{environment}/students/{student_id}/turns` | a question or Help, and the agent's reply |
-| `GET /v1/{environment}/students/{student_id}/stream` | the student's new check-ins, as server-sent events |
-| `POST /v1/{environment}/students/{student_id}/ratings` | a thumb and a note on a reply |
-| `PUT /v1/{environment}/students/{student_id}/settings` | a researcher's settings for the student's check-ins |
-| `POST /v1/{environment}/students/{student_id}/transcriptions` | a spoken question as text |
-| `GET /v1/research/config` | what the research view needs |
-| `GET /v1/tts?text=…` | one spoken line as WAV, for the tutor |
+| `GET /healthz` | `{"status":"ok"}` when the database responds. Outside the gate. |
+| `POST /v1/turnstile/verify/` | Verifies the token and sets a signed cookie for 12 hours. |
+| `GET /v1/ping` | `{"ok":true}` after the browser check. |
+| `GET /v1/environments` | Sign-in options and microphone availability |
+| `GET /v1/research/config` | Models, prompt, defaults and usage |
+| `GET /v1/tts?text=…` | One WAV clip |
 
-## Sign In
+| Method and suffix on the student route | Result |
+| --- | --- |
+| `GET` with no suffix | Frame, latest session and chat |
+| `POST /turns` | Reply to a question or Help |
+| `GET /stream` | New check-ins as server-sent events |
+| `POST /ratings` | Save a rating and optional note. |
+| `PUT /settings` | Save settings for automatic check-ins. |
+| `POST /transcriptions` | Transcribe a spoken question. |
 
-`GET /v1/{environment}/students/{student_id}?chat=student` reads the student's newest logs first.
-`chat=research` returns the research chat instead.
+## Sign in
+
+The student route refreshes logs and returns up to 50 messages, oldest first.
+Choose `chat=student` (default) or `chat=research`. Both include check-ins.
+An unknown environment returns 404. Blank or oversized IDs and missing required class codes return 400.
+Standalone IDs and class codes can each contain up to 100 characters.
 
 ```json
 {
@@ -36,86 +41,75 @@ same participant and study code, or the route answers 403.
   "student_id": "S01",
   "class_code": "room-4",
   "frame": "https://vr.inviteai.org/?class=room-4&student=S01",
-  "session_id": "…",
-  "playground": "Castle Crasher+",
-  "messages": [{"id": 1, "role": "agent", "origin": "proactive", "body": "…",
-                "response_id": "…", "trigger_type": "wheel_spin", "thumb": null,
-                "created_at": "…"}]
+  "session_id": null,
+  "playground": null,
+  "messages": []
 }
 ```
 
-It answers 404 for an environment the site doesn't serve, and 400 for a missing student ID, or a
-missing class code where one is needed.
-
 ## Turns
 
-`POST /v1/{environment}/students/{student_id}/turns`
+| Field | Type and limits |
+| --- | --- |
+| `message` | String up to 2,000 characters. Empty means Help. |
+| `overrides` | Object or null. An object routes the turn to research chat. |
+| `speak` | Boolean. Set true to prepare speech clips. |
 
-| Field | Type | What it is |
-| --- | --- | --- |
-| `message` | string, up to 2,000 | the question. Empty is the Help button. |
-| `overrides` | object or null | a researcher's settings, with `model`, `prompt_template`, `temperature` (0 to 2), `max_tokens` (16 to 4096) and `trim_reply`. With them the turn goes to the research chat. |
-| `speak` | boolean | the tutor will say the reply, so the server starts making the clips |
+Overrides accept `model`, `prompt_template` (up to 20,000 characters), `temperature` (0 to 2),
+`max_tokens` (16 to 4,096) and `trim_reply` (default true).
 
 ```json
 {
-  "session_id": "…",
+  "session_id": "example-session",
   "student_message_id": 41,
   "playground": "Castle Crasher+",
   "reply": {
-    "response_id": "…",
-    "body": "Your robot drives forward 200 mm, then stops before the wall. What should happen next?",
+    "response_id": "6555fdc6-b9cd-44ab-ab73-eefd1cac7a44",
+    "body": "Your robot stopped at the wall. What did you expect?",
     "question_type": "Debugging / Problem Diagnosis",
     "feedback": ["Error Flagging"],
-    "speech": ["Your robot drives forward 200 mm, then stops before the wall.", "What should happen next?"]
+    "speech": ["Your robot stopped at the wall.", "What did you expect?"]
   },
   "session_tokens": {"used": 5210, "limit": 150000}
 }
 ```
 
-A research turn's reply also has `model`, `prompt` and `tokens`. A student with no logs yet gets
-`session_id: null` and a reply asking them to run their project once.
+Research replies add `model`, `prompt` and `tokens`.
+Without logs, the API returns a null session and response ID and asks the student to run the program.
+Token limits return 429. A failed model call returns 502.
 
-It answers 429 when the browser session or the site is out of tokens, and 502 when the LLM fails.
+## The check-in stream
 
-## The Check-In Stream
-
-`GET /v1/{environment}/students/{student_id}/stream` is a server-sent event stream. It starts at the
-newest check-in, so a new connection replays nothing. Each check-in is an event named `checkin`.
+`GET …/stream` starts at the latest check-in without replaying it.
+Each `checkin` event contains a chat message and a `speech` array.
+The server polls every two seconds and sends a keep-alive comment.
+An open stream allows [automatic check-ins](../concepts/check-ins.md).
 
 ```text
 event: checkin
-data: {"id": 57, "role": "agent", "origin": "proactive", "body": "…", "response_id": "…", "trigger_type": "inactive", "thumb": null, "created_at": "…", "speech": ["…"]}
+data: {"id":57,"role":"agent","origin":"proactive","body":"What will you try next?","response_id":"6555fdc6-b9cd-44ab-ab73-eefd1cac7a44","trigger_type":"inactive","thumb":null,"created_at":"2026-12-01T14:00:00+00:00","speech":["What will you try next?"]}
 ```
 
-The data is a chat message in the same shape as the messages the sign-in returns, plus `speech` with
-one clip per sentence.
+## Ratings and settings
 
-A comment line every two seconds keeps proxies from closing it. While it is open, the student counts
-as having the page open, so the daemon may check in with them. A study student's page passes the
-ticket as `?ticket=` here, since a browser can't set headers on an event stream.
+`POST …/ratings` accepts a `response_id` UUID, `thumb` of `up` or `down` and optional `comment` up to 2,000 characters.
+Success returns 204. A reply outside that student's history returns 404.
 
-## Ratings And Settings
+`PUT …/settings` accepts the same `overrides` object as a turn.
+Send `{"overrides":null}` to restore production settings. Success returns 204.
 
-`POST …/ratings` takes `{"response_id": "…", "thumb": "up" or "down", "comment": "…"}` and answers
-204, or 404 when the reply isn't this student's.
+## Spoken questions
 
-`PUT …/settings` takes `{"overrides": {…}}`, the same object a turn takes, and answers 204. `null`
-goes back to production.
+Upload a multipart `audio` field to `POST …/transcriptions`. The client stops after 30 seconds.
+The API accepts up to 1,000,000 bytes and returns `{"text":"…"}`.
+Empty files return 400, disabled transcription 404, oversized recordings 413 and transcription failures 502.
 
-## Spoken Questions
+## The tutor's voice
 
-`POST …/transcriptions` takes a multipart upload named `audio`, up to about a minute of WebM/Opus,
-and answers `{"text": "…"}`. It answers 404 when the site has no `TRANSCRIBE_MODEL`, 413 for a
-recording that is too long and 502 when the speech model fails.
+`GET /v1/tts?text=…` accepts 1 to 500 characters and returns `audio/wav`.
+A synthesis failure returns 500. The player requests one clip per spoken line.
 
-## The Tutor's Voice
+## Research config
 
-`GET /v1/tts?text=…` answers one spoken line as WAV, up to 500 characters of text. The agent page
-builds the link for each sentence of a reply and the tutor's player fetches it. A study student's
-page adds `?ticket=`, since the player can't set headers.
-
-## Research Config
-
-`GET /v1/research/config` returns the defaults, the models a researcher can pick, the production
-prompt template, the placeholders it can use and this browser session's token use.
+`GET /v1/research/config` returns `defaults`, `models`, `models_error`, `prompt_template`, `placeholders` and `session_tokens`.
+If the model list fails, the production model remains available.

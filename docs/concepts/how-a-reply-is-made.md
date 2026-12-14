@@ -1,93 +1,83 @@
-# How A Reply Is Made
+# How a reply is made
 
-A typed question, a spoken one, the Help button and a check-in all go through one pipeline in
-`server/agent/feedback.py`. So the pedagogy is the same on all of them. Only the inputs differ.
+`server/agent/feedback.py` uses the student's latest program, runs and chat to write a hint.
+A spoken question first becomes text. The **Help** button sends “Help”.
 
 ```mermaid
-flowchart LR
-    logs["Newest logs"] --> measure["Measure the<br/>current stretch"]
-    measure --> classes["Feedback classes<br/>(the flowchart)"]
-    question["Student's question"] --> classify["Question type<br/>(classifier call)"]
-    classes --> prompt["Grounded prompt"]
-    classify --> prompt
-    prompt --> reply["Reply call<br/>two short sentences"]
+flowchart TB
+    accTitle: From a question to a hint
+    accDescr: Program events determine the feedback style. The question determines what help to offer. The model combines both with the code and chat.
+    events["Program events"] --> context["Work pattern<br/>and progress"]
+    context --> tone["Feedback classes"]
+    ask["Question"] --> type["Question type"]
+    type --> prompt["Prompt with<br/>code and chat"]
+    tone --> prompt
+    prompt --> hint["Short reply"]
 ```
 
-## The Steps
+## The steps
 
-1. The server reads the student's newest logs from their environment's source, so the reply sees
-   the run they just made. If the source is down, the reply works from what the agent already
-   keeps.
-2. It measures the current playground stretch of the session. That is the run of events since the
-   student last opened or switched a playground. The measurements are progress toward the goal,
-   the work pattern, persistence and the last error the robot reported.
-3. The study's flowchart turns the work pattern and persistence into feedback classes. They decide
-   how the reply sounds.
-4. A small classifier call sorts the question into one of four question types. Each has its own
-   scaffolding, which decides what the reply says next.
-5. One reply call gets the student's actual program, the measured facts in plain words, the recent
-   chat, the scaffolding and the feedback classes. It writes at most two short sentences.
+1. Refresh the student's program logs. If the source fails, use the events already stored.
+2. Measure activity since the latest playground change.
+3. Select feedback classes from the work pattern and persistence.
+4. Classify the question to choose what help to offer. [Check-ins](check-ins.md) use the trigger instead.
+5. Send the task, allowed blocks, program, observations, feedback guidance and up to six recent chat messages to the model.
 
-The server then trims the reply to two sentences and 40 words, and drops any label the model
-leaked, like a feedback class's name. A reasoning model's thinking is cut too.
+The server removes model reasoning and stray labels. Student replies have a target of two sentences and 40 words.
 
-## When The Agent Answers Without The Model
+## When the Agent answers without the model
 
-Some questions get a fixed answer, with no LLM call.
-
-| When | The answer |
+| Situation | Response |
 | --- | --- |
-| The student has no logs yet | "Run your project once so I can see your code, then ask me again." |
-| Their playground is one the agent doesn't know | It names the playgrounds it can help with. |
-| A run is still going | It asks them to press Stop, then ask again. |
+| No program events | “Run your project once so I can see your code, then ask me again.” |
+| Unknown playground | List the supported playgrounds. |
+| Run in progress | Ask the student to press Stop and ask again. |
 
-## The Measurements
+## The measurements
 
-They come from `server/agent/situation.py` and are measured from events, never guessed.
+`server/agent/situation.py` uses event times, edits, pauses and results to describe the current playground.
+A session can contain several playgrounds.
 
-| Measurement | What it says |
+| Measure | Source |
 | --- | --- |
-| Progress | 0 to 100 toward the playground's goal, from the run's playground data. A playground with nothing to score, like ZANY's Art Canvas, has none. |
-| Work pattern | Trial and error, snap and test, step-by-step elimination, steady development (with progress going up, flat or down), long stalled progress or code abandonment. |
-| Persistence | Expected completion, high persister, early quitter or still in progress. |
-| Last error | The newest error message the robot reported. |
-| Milestones | The playground's own checkpoints the student has reached. |
+| Progress | GO-Mars uses a five-point goal. Castle uses 8,050 kg as a reference. Reef and Art Canvas have no fixed percentage. |
+| Activity | Events per minute, time on task, runs and pauses after runs |
+| Work pattern | Edit and run sequences, including periods of stalled progress |
+| Persistence | Expected completion, high persistence, early exit or work in progress |
+| Errors and milestones | Reported errors and the playground's checkpoints |
 
-## Feedback Classes
+## Feedback classes
 
-There are fourteen, from the study. The flowchart in `server/agent/pedagogy.py` picks them from
-the work pattern and persistence.
+`server/agent/pedagogy.py` defines 14 classes with descriptions and examples.
 
-| Work pattern | Feedback classes |
+| Work pattern | Feedback |
 | --- | --- |
-| Long stalled progress | Error Flagging |
-| Development, progress going up | Elaborate |
-| Development, progress flat | Reassure |
-| Development, progress going down, or snap and test | Inform |
-| Trial and error | Partial Correctness, plus Evidence-Based Praise, Reassure or How To by persistence |
-| Code abandonment | Encourage Testing (Diagnose), or Reassure and Elaborate for a high persister |
+| Long stall | Error Flagging |
+| Progress rises | Elaborate |
+| Progress stays flat | Reassure |
+| Progress falls, or snap and test | Inform |
+| Trial and error | Partial Correctness. Add Evidence-Based Praise for expected completion, Reassure for high persistence or How To for early exit. |
+| Code abandonment | Encourage Testing (Diagnose) for expected completion or early exit. Use Reassure and Elaborate for high persistence. |
 | Step-by-step elimination | Hint |
-| Nothing fits | Question |
+| No match | Question |
 
-The others are Positive Feedback, Corrective Guidance, Remind and Next Step. Each class carries a
-description and examples, which go into the prompt.
+The remaining classes are Positive Feedback, Corrective Guidance, Remind and Next Step.
 
-## Question Types
+## Question types
 
-The classifier answers with one number. An answer it can't read, or a classifier that takes more
-than six seconds, means General.
+The classifier returns a number. An unreadable answer, failed call or six-second timeout falls back to General.
 
-| Question type | Covers | Scaffolding |
-| --- | --- | --- |
-| Task / Goal Understanding | what the task is, the rules, the scoring, where things are | clarify one fact, then tie it to one immediate goal |
-| Action / Strategy / Solution Support | which block, how to do something, asking for code | the least specific support that fits, more only after attempts that didn't work |
-| Debugging / Problem Diagnosis | something that doesn't work as expected | goal, expected, actual, then one hypothesis and one test |
-| General / Unclear Help-Seeking | "Help", "idk", off-task messages | one choice question about what kind of help they need |
+| Question type | How to help |
+| --- | --- |
+| Task / Goal Understanding | Explain one rule or scoring fact and connect it to a goal. |
+| Action / Strategy / Solution Support | Start with a small hint. Add detail after another attempt. |
+| Debugging / Problem Diagnosis | Compare expected and actual results. Suggest one cause and a test. |
+| General / Unclear Help-Seeking | Ask the student to choose the kind of help they need. |
 
-None of them ever hands over the complete program.
+The prompt asks the model to leave the solution to the student.
 
-## What Is Kept
+## What is kept
 
-Each agent message in `messages` keeps its `context`, which holds the situation, the model, the
-prompt, the settings and the tokens. A researcher can always read why the agent said what it said.
-[Architecture](architecture.md#what-the-agent-keeps) lists the tables.
+For generated replies, `messages` stores the model and context, including the situation, prompt, settings and tokens.
+A fixed reply records its reason. A request without a session has no stored turn.
+See [Agent storage](architecture.md#what-the-agent-keeps).

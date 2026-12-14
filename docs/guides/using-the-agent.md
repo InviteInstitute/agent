@@ -1,57 +1,49 @@
-# Using The Agent
+# Using the Agent
 
-## For Students
+## For students
 
-1. Open [agent.inviteai.org](https://agent.inviteai.org).
-2. Pass the quick "Checking you're not a bot" check, which usually ticks itself.
-3. Pick the coding space if the site serves more than one, and type the student ID your teacher
-   gave you. ZANY asks for the class code too.
-4. Code as usual. The agent's chat floats on the right, over the coding space.
+If you're in a study on INVITE's fork of ATLAS, [open your ZANY activity](../concepts/atlas-study.md).
+The tutor appears automatically when assigned. Finish the activity from the study page.
 
-A teacher's link can fill the form in, like `agent.inviteai.org/?env=zany&class=room-4&student=S01`.
+For a direct link, follow these steps.
 
-In the chat a student can do these things.
+1. Open [agent.inviteai.org](https://agent.inviteai.org/) or the link your teacher gave you.
+2. Complete the browser check if it appears.
+3. Pick your coding space if you see a choice.
+4. Enter your student ID. For ZANY, enter your class code too.
+5. Select **Start chat**. In VEXcode VR, use the same ID inside the coding window.
+6. Run your program once so the tutor can see your code.
 
-- Type a question and press Send.
-- Press **Help** to get a hint without typing anything.
-- Press the microphone to ask out loud, then press it again to send. The question shows as text
-  first, so they see what the tutor heard. A site turns this on with `TRANSCRIBE_MODEL`.
-- Rate a reply with a thumb, and add a note on what helped or what was confusing.
-- Press **Hide** to fold the chat into the blue tab on the right edge. The tab counts the check-ins
-  that came in while it was folded.
-- Press **Tutor** to hide or show the 3D tutor. Hiding it pauses it, so a slow computer gets its
-  speed back.
-- Press **Mute** to stop the tutor talking.
+On short screens the chat can fold into a tab on the right. Select it to reopen the chat.
 
-The agent keeps the chat, so a reload picks up where they left off. **Sign out** goes back to the
-form.
-
-A student in an ATLAS study never sees the form. ATLAS opens the agent for them, already signed in,
-and there is no Sign out. [ZANY In An ATLAS Study](../concepts/atlas-study.md) explains why.
-
-## For Researchers
-
-The research view is at [agent.inviteai.org/research](https://agent.inviteai.org/research). Students
-use the plain address and never see it.
-
-Sign in as a student and the Research view opens. **Chat** and **Research** at the bottom of the
-panel switch between it and the chat. In the Research view you can change what produces the
-replies.
-
-| Setting | What it changes |
+| To do this | Use |
 | --- | --- |
-| Model | any of the research models Lumen serves. The production one is marked. |
-| Temperature | empty is the model's default |
-| Max tokens | empty is 240 |
-| Trim replies to bite size | off shows the model's whole answer, on trims it the way students get it |
-| Prompt template | the whole reply prompt, with placeholders for the student's program, the facts and the chat |
+| Ask a question | Type it and press **Send**, or press **Help** for a hint. |
+| Ask aloud | If you see a microphone, press it to record and again to finish. The Agent turns your question into text and sends it. |
+| Rate a reply | Choose a thumb. Use **Add a note** to explain your rating. |
+| Make room | **Hide** folds the chat. The tab counts new replies. **Tutor** hides or shows the 3D tutor. |
+| Turn off speech | Choose **Mute**. The tutor can still gesture. |
+| Leave | Use **Sign out** on the direct site. Study sessions end through INVITE's ATLAS. |
 
-While any setting differs from production, the view says "Custom settings are on". Your replies
-then go to a research chat, kept apart from the student's chat, so an experiment never becomes part
-of what a student's reply reads. A research reply also shows the model, the prompt it was given and
-the tokens it used.
+Reloading returns to the session's chat. Keep names and private details out of questions and notes.
 
-Your settings for a student also apply to that student's check-ins, since a check-in has no
-request to carry them.
+## For researchers
 
-The view shows how many LLM tokens this browser session has used, out of its budget.
+Use a test identity in the [research view](https://agent.inviteai.org/research).
+**Chat** and **Research** switch views. The research page uses the Agent's [site gate](../concepts/architecture.md#the-gate).
+It has no separate researcher sign-in.
+
+| Control | Effect |
+| --- | --- |
+| Model | Pick a listed model. The menu marks the production model. |
+| Temperature | Enter 0 to 2 or leave blank for the model default. |
+| Max tokens | Enter 16 to 4,096 or leave blank for 240. |
+| Trim replies to bite size | Keep the student length limit or view a longer response. |
+| Prompt template | Use **Placeholders you can use** for the program, facts and chat. |
+
+Check the banner before sending a question. **Production settings** uses the student chat.
+**Custom settings are on** sends your turns to a separate research chat with model, prompt and token details.
+
+Saved settings also affect that identity's automatic [check-ins](../concepts/check-ins.md).
+Both chat histories include those check-ins. Select **Reset to production** when finished.
+The usage meter shows the browser session's token budget.

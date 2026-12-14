@@ -1,74 +1,64 @@
-# ZANY In An ATLAS Study
+# ZANY in an ATLAS study
 
-In an ATLAS study a researcher chooses, student by student, who codes with the agent. A student
-with the agent sees ZANY inside the agent page. Everyone else sees plain ZANY. So a study can
-compare the two groups.
-
-The researcher's side is in ATLAS's docs, under
-[Running A Study](https://docs.inviteai.org/atlas/guides/running-a-study/).
+In [INVITE's fork of ATLAS](https://docs.inviteai.org/atlas/guides/running-a-study/),
+the study team assigns the Agent to individual students. The activity settings still apply to the class.
 
 ```mermaid
-flowchart LR
-    student["Student opens<br/>their ZANY step"] --> atlas["ATLAS /study"]
-    atlas -- "ticket" --> agent["Agent page<br/>/study"]
-    agent -- "session" --> zany["ZANY<br/>/play/"]
-    zany -- "logs" --> store[("ATLAS's<br/>log_record")]
-    store -. "read-only" .-> agent
+flowchart TB
+    accTitle: Open a study activity with the Agent
+    accDescr: The study opens the Agent with a signed ticket. The Agent frames ZANY, which sends program events to the study log. The Agent can read those events.
+    study["Study activity"] -->|Signed ticket| agent["Agent page"]
+    agent -->|Session| zany["ZANY"]
+    zany --> logs[("Study program logs")]
+    logs -.->|Read only| agent
 ```
 
-## Who Gets The Agent
+## Who gets the Agent
 
-ATLAS frames the agent only when all three hold.
+In **Roster**, choose **With the INVITE Agent** when adding students or change **INVITE Agent** on an existing row.
+The sandbox disables this option.
 
-- The researcher ticked "With the INVITE Agent" on the student.
-- ATLAS may keep the student's data. A student who declined, stopped, or whose study is paused gets
-  plain ZANY.
-- ATLAS has the shared secret in its site config.
+INVITE's ATLAS opens the Agent when the student has the assignment, collection is allowed and the site has its signing secret.
+Otherwise the activity opens in ZANY alone. This includes students who decline or stop sharing.
 
-## The Ticket
+## The ticket
 
-Nobody signs in to the agent here. ATLAS puts a ticket in the link, after the `#`, so the browser
-doesn't send it when it loads the page. The ticket names the study, the study code, the participant
-ID and the study session, and it lasts 12 hours.
+INVITE's ATLAS opens `/study#ticket=…`. The fragment stays out of the initial page request.
+The ticket lasts 12 hours and identifies the study, study code, participant and session.
 
-It is the payload as base64url JSON, a dot, then the HMAC-SHA256 of that text in hex, signed with a
-secret only ATLAS and the agent hold. The agent calls it `AGENT_STUDY_SECRET`, and ATLAS calls it
-`agent_study_secret`. `server/agent/study.py` reads it.
+`server/agent/study.py` verifies a base64url JSON payload followed by a dot and a hex HMAC-SHA256 signature.
+The client sends `X-Study-Ticket` on API calls and `?ticket=` for the check-in stream and voice clips.
+Keep tickets and request URLs private.
 
-The page sends the ticket with every call, in the `X-Study-Ticket` header, or as `?ticket=` on the
-check-in stream and on the tutor's voice clips, where the browser or Unity can't set headers. The
-server takes the student from the ticket and never from the link. A request with a missing, forged
-or expired ticket, or one whose student doesn't match the ticket's, gets a 403. A valid ticket also
-passes the Turnstile gate, and the token budget counts per ticket.
+The API checks the study code and participant ID against the ticket.
+Missing, invalid, mismatched or expired tickets return 403 on study requests.
+A valid ticket satisfies Turnstile. The token budget uses the browser cookie when present, otherwise the ticket.
 
-## What The Student Sees
+## What the student sees
 
-The same page as anywhere else, with ZANY in the frame and the study's step bar from ATLAS above
-it. There is no sign-in form and no Sign out button. When they press "I'm finished" in ATLAS, ATLAS
-asks the ZANY frame inside the agent page to send its last logs, then moves them on.
+The study step bar stays above the Agent and ZANY. The Agent skips its sign-in form and **Sign out** button.
+On **I'm finished** or **Back**, INVITE's ATLAS asks the nested ZANY frame to send pending logs.
+It waits up to three seconds before continuing.
 
-## The Logs
+## The logs
 
-ZANY logs study sessions into ATLAS's `log_record` table. The `zany-study` environment reads a
-student's rows from there, keyed like ZANY's link students, by study code and participant ID, but
-kept apart from them.
+The `zany-study` environment reads `log_record` by study code and participant ID.
+Opening the Agent starts a student-specific read. Background reads are limited to students the Agent already holds.
+Standalone links use a separate environment. Neither reader requests Notebook events.
 
-It copies logs only for students who have opened the agent. A student who never had it is never
-read.
+## Deleting a student
 
-## Deleting A Student
+INVITE's ATLAS sends `zany_forgotten` with the study, code and participant when it deletes study logs.
+The Agent deletes events, messages, ratings, triggers and settings for that code and participant.
+Token counts remain without the student key.
+An hourly check catches missing students whose source records are all gone.
 
-When ATLAS deletes a student's logs, it sends `zany_forgotten` with the study, the participant and
-the study code. The agent then deletes everything it keeps about that student, the chat included.
-An hourly check catches a deletion it missed while it was down.
+## Setting it up
 
-## Setting It Up
-
-1. Put the same long random secret in the agent's `AGENT_STUDY_SECRET` (in `/etc/agent/zany.env` on
-   the INVITE server) and in ATLAS's `agent_study_secret` (`bench set-config`).
-2. Give the agent's read-only login `SELECT` on `log_record`.
+1. Set the same private value in `AGENT_STUDY_SECRET` for the Agent and `agent_study_secret` for INVITE's ATLAS.
+2. Give the Agent's read-only database role `SELECT` on `log_record`.
 3. Add `zany-study` to `ENVIRONMENTS`.
-4. Let ZANY's site be framed by agent.inviteai.org, with
-   `Content-Security-Policy: frame-ancestors 'self' https://agent.inviteai.org`.
+4. Allow the Agent to frame ZANY with `Content-Security-Policy: frame-ancestors 'self' https://agent.inviteai.org`.
 
-The INVITE server has all four. InviteInstitute/infra keeps the nginx header and the grant.
+On the INVITE server, the Agent reads `/etc/agent/zany.env`. Manage nginx and grants through
+[InviteInstitute/infra](https://github.com/InviteInstitute/infra).

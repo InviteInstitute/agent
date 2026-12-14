@@ -1,58 +1,40 @@
 # Design
 
+The Agent supports VEXcode VR and ZANY through one chat and [reply system](concepts/how-a-reply-is-made.md).
+
 This repository replaces vex-chat-agent and vex-pedagogical-agent. Those two were one codebase
 that forked in September 2026. After that every fix had to land twice, and the fork changed
-how the tutor teaches as well as adding the avatar. This one keeps their features, is
-written fresh, and adds ZANY as a second environment.
+how the tutor teaches as well as adding the avatar.
 
 ## What carries over
 
-- Grounded replies to a question or the Help button.
-- Proactive check-ins when a behavior trigger fires (wheel-spinning, resilience, explorer,
-  iterative, inactive), sent only while the student has the page open.
-- The study's question types and their scaffolding, the feedback-class flowchart and the prompt.
-- The research page. A researcher picks a model, edits the prompt and the sampling, and those
-  replies stay in a research chat apart from what students see.
-- Ratings and notes on replies.
-- The Turnstile gate and the token budgets per browser session and per day.
-- The 3D tutor with spoken replies and spoken questions. It shows wherever its Unity build is
-  installed, and a student can hide it, which pauses it.
+Students can ask a question, choose **Help**, rate a reply or leave a note.
+Sites can enable [check-ins](concepts/check-ins.md) and spoken questions.
+The optional 3D tutor speaks replies and pauses when hidden.
+
+The Agent keeps the study's question types, feedback rules and prompt.
+[Research controls](guides/using-the-agent.md#for-researchers) let the team test a model, prompt or sampling settings.
+The site uses Turnstile and session and daily token limits.
 
 ## What changed
 
-- Each environment is a module in `server/agent/environments/`. It says what the page frames,
-  how a student is keyed, where the logs come from and which playgrounds the agent knows (task,
-  blocks, milestones and how progress is scored). A playground with nothing to score, like
-  ZANY's Art Canvas, skips the progress rules.
-- The chat lives in Postgres. The old server kept the recent turns in memory, so a restart made
-  the tutor forget the conversation. Now the recent chat is read from `messages`, and a reload
-  of the page shows the chat again.
-- Each reply keeps the situation, prompt, model, settings and tokens that produced it. That
-  replaces the old snapshots table, which kept one row per session.
-- The client posts a question to `/turns` and gets the reply back in the same call. The old
-  client made two calls, one to store the message and one for the reply.
-- The schema is fresh. Its migrations run when the API starts and are tracked in
-  `schema_migrations`.
-- The Unity form bridge is gone. The web avatar only ever fetched speech, so `/tts` moves behind
-  the gate and the open `/generate-feedback-*` routes are not carried over.
-- Identity switch tracking is gone, since nothing ever read `switch_events`. Students are
-  matched on a key with case and spaces folded, which covers the casing changes it recorded.
-- The client looks like ZANY, which looks like VEXcode VR: Open Sans, VEX-blue bars, gold
-  buttons and the dotted workspace, with ZANY's colour names and values. A student moves between
-  the agent and the coding space without the page changing style.
+| Area | Current design |
+| --- | --- |
+| Coding spaces | Each [environment](concepts/environments.md) defines the frame, student key, log source and playground rules. Fields without a score skip progress rules. |
+| History | PostgreSQL preserves chat across restarts. Each generated reply records its own context instead of one snapshot per session. |
+| Requests | `POST …/turns` saves a question and returns a reply in one call. `/v1/tts` serves speech behind the gate. The old Unity form bridge and `/generate-feedback-*` routes are gone. |
+| Schema | Container startup applies migrations and records them in `schema_migrations`. The old `switch_events` table is gone. |
+| Page | Open Sans, blue bars, gold buttons and the dotted workspace match the coding tools. |
 
 ## How a student is addressed
 
-A student is `(environment, student_key)`. VEXcode VR folds the student ID's case. ZANY joins
-the class code and the student ID, because its links name both and two classes can each have
-an S01. The API takes the student ID in the path and the class code as a query parameter, and
-the server makes the key, so the client never handles keys.
+The server builds `(environment, student_key)` from the student ID in the path and the optional `class_code` query.
+It trims surrounding spaces and lowercases both values.
+VEXcode VR uses the student ID. ZANY includes the class to distinguish repeated IDs.
 
 ## ZANY
 
-The agent page frames `vr.inviteai.org/?class=…&student=…` with the IDs the student signed in
-with, so the agent and ZANY always agree on who the student is. ZANY sends those logs to
-ATLAS-invite as link records (`link_record` in its log store), and the agent reads them there
-the way lm-dashboard reads study records. A researcher can also give a student the agent inside
-an ATLAS study, which [ZANY In An ATLAS Study](concepts/atlas-study.md) covers. Its design is in
-`docs/superpowers/specs/2026-11-26-atlas-study-agent-design.md`.
+Standalone ZANY receives the class and student ID in the link.
+The Agent reads `link_record` in INVITE's fork of ATLAS.
+[Study activities](concepts/atlas-study.md) use a signed ticket and `log_record`.
+The original study design is in `docs/superpowers/specs/2026-11-26-atlas-study-agent-design.md`.
