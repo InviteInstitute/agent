@@ -1,67 +1,52 @@
 # Environments
 
-An environment is a coding space the agent works in. Each is a module in
-`server/agent/environments/` that says four things.
+Set `ENVIRONMENTS` to the coding spaces a site serves.
+Each module in `server/agent/environments/` defines a frame, student key, log source and supported playgrounds.
+All three use VEXcode VR's event format.
 
-- What the agent page frames for a student.
-- How a student is keyed.
-- Where the student's learner logs come from.
-- Which playgrounds the agent knows, with each one's task, blocks, milestones and how progress is
-  scored.
+| ID | Student key | Supported playgrounds |
+| --- | --- | --- |
+| `vexcode-vr` | Student ID | GO-Mars |
+| `zany` | Class code and student ID | Castle Crasher+, Coral Reef Cleanup, Art Canvas |
+| `zany-study` | Study code and participant ID | Same as `zany` |
 
-Everything else, the measurements, the pedagogy and the chat, is shared, because every
-environment logs in VEXcode VR's format. A site serves the environments its `ENVIRONMENTS`
-setting names.
-
-| Id | Name | Key | Playgrounds |
-| --- | --- | --- | --- |
-| `vexcode-vr` | VEXcode VR | the student ID, case folded | GO-Mars |
-| `zany` | ZANY | class code and student ID, both case folded | Castle Crasher+, Coral Reef Cleanup, Art Canvas |
-| `zany-study` | ZANY | study code and participant ID, both case folded | the same as `zany` |
-
-ZANY joins the class code and the student ID, because two classes can each have an S01. The API
-takes the student ID in the path and the class code as a query parameter, and the server makes the
-key, so the page never handles keys.
+The server trims and lowercases each part of the key. A class code distinguishes students who share an ID across classes.
+The [API](../reference/api.md) takes the ID in the path and `class_code` in the query.
 
 ## VEXcode VR
 
-The page frames `https://research-vr.vex.com/`. VEXcode VR sends its logs to the Invite Institute
-Hub, and the agent reads them there with a token, or with a login that gets one.
-
-VEXcode VR's links have no way to name the student. So the student signs in to VEXcode VR inside
-the frame, and types the same student ID into the agent.
+The Agent embeds `https://research-vr.vex.com/`. Sign in to VEXcode VR inside the frame with the ID you entered in the Agent.
+The Agent reads the INVITE Institute Hub using a supplied token or a token it obtains from a Hub login.
 
 ## ZANY
 
-The page frames `https://vr.inviteai.org/?class=…&student=…` with the IDs the student signed in
-to the agent with. So ZANY and the agent always agree on who the student is. Until the student
-signs in there is nothing to frame, since ZANY keeps no logs without IDs.
+After sign-in the Agent opens `https://vr.inviteai.org/?class=…&student=…`.
+INVITE's fork of ATLAS stores the program logs in `link_record`. The Agent reads them through `ZANY_LOG_DSN`.
 
-ZANY sends those logs to ATLAS-invite, which keeps them as link records (`link_record` in its log
-store). The agent reads them with the read-only login in `ZANY_LOG_DSN`.
+A `zany_link_forgotten` notice removes matching events.
+When the key has no events left, the Agent deletes its messages, ratings, triggers and settings.
+It keeps token counts without the student key. An hourly check looks for students whose source records are gone.
 
-A researcher can delete a student's link records in ATLAS. ATLAS then sends `zany_link_forgotten`,
-and the agent deletes its own copy of that student, which means the events, the chat and the
-settings. An hourly check catches a deletion the agent missed while it was down.
+The Agent has no Wall Maze task. Its Reef task still mentions magnet pickup.
+In [current ZANY](https://docs.inviteai.org/zany/guides/using-zany/), the robot must touch trash to collect it.
 
-## ZANY In An ATLAS Study
+## ZANY in an ATLAS study
 
-`zany-study` is ZANY for a student a researcher gave the agent in an ATLAS study. It never shows
-in the sign-in form. [ZANY In An ATLAS Study](atlas-study.md) has the whole flow.
+INVITE's ATLAS opens [the study environment](atlas-study.md) with a signed ticket.
+It reads `log_record` and never appears in the sign-in form.
 
-## Reading The Logs
+## Reading the logs
 
-Each source is read two ways.
+Sign-in and questions request the student's latest records. A failed read leaves earlier records available.
+[Check-ins](check-ins.md) read new events from each source. Study reads cover only identities already held by the Agent.
 
-- One student's newest logs, right before a reply, so it sees the run they just made.
-- Everyone's new logs, from a saved cursor, on each pass of the check-in daemon.
+Bulk reads advance a cursor. Reads overlap that cursor by two seconds and discard duplicates.
+Without a cursor, the first bulk read covers `STUDENT_RECENCY_HOURS` (24 by default).
+An individual read without a cursor has no time cutoff.
 
-A fresh database's first read reaches back `STUDENT_RECENCY_HOURS` (24 by default). A record read
-twice is kept once.
+## Adding an environment
 
-## Adding An Environment
-
-1. Add a module in `server/agent/environments/` that builds an `Environment`, with its playgrounds.
-2. Add it to `all_environments()` in `server/agent/environments/__init__.py`.
-3. Add tests in `server/tests/` with real log records as fixtures.
-4. Add its id to `ENVIRONMENTS` on the site that should serve it.
+1. Define an `Environment`, its supported fields, tasks, blocks, milestones and scoring in `server/agent/environments/`.
+2. Register it in `all_environments()` in that directory's `__init__.py`.
+3. Test it with synthetic or approved fixtures in `server/tests/`.
+4. Add its ID to the site's `ENVIRONMENTS`.

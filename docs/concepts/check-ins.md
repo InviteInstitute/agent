@@ -1,48 +1,39 @@
-# Check-Ins
+# Check-ins
 
-A check-in is the agent reaching out without being asked, when a student seems stuck, idle or on a
-good run. It shows in the chat as "Checking in", and the tutor says it out loud.
+A check-in appears as **Checking in** without a student asking for help.
+Sites start with check-ins off. Set `CHECKINS_ENABLED=true` only when the site should message students.
 
-Check-ins message real students, so they are off until a site sets `CHECKINS_ENABLED=true`.
+## The daemon
 
-## The Daemon
+The API checks enabled sources every 5 seconds while sending messages.
+Quiet intervals double up to 30 seconds. A failed pass waits 30 seconds.
 
-A background thread in the API runs a pass every `CHECKIN_INTERVAL_S` seconds (5 by default). It
-slows toward `CHECKIN_IDLE_MAX_S` (30) while no check-ins go out, and waits 30 seconds after a
-failure. Each pass does this.
+Each pass reads new logs and checks the latest session for each student active in the last 24 hours.
+The Agent saves new triggers even when the page is closed.
+It sends a message only for a new, enabled trigger on a supported playground with a connected
+[check-in stream](../reference/api.md#the-check-in-stream).
 
-1. It reads every environment's new logs.
-2. It looks at each student with an event in the last `STUDENT_RECENCY_HOURS` (24).
-3. The learner-model engine (`server/vendor/agent-lm-packages`) finds the triggers in how much each
-   run changed from the one before.
-4. A trigger it hasn't seen before is kept in `triggers`, and gets a check-in if the student's
-   page is open.
+## The triggers
 
-A student's page counts as open while its check-in stream is connected. So someone who closed the
-tab gets no check-ins, but their triggers are still kept for research.
+The shared engine compares successive programs within a playground.
+Edit distance counts changes to blocks, fields and connections. A large change can contribute to both Explorer and Step-by-Step.
 
-## The Triggers
-
-The thresholds live in the engine's `learner_models/constants.py`, shared with the Learner
-Modeling Dashboard.
-
-| Trigger | Fires when | Feedback classes |
+| Trigger | Rule | Feedback |
 | --- | --- | --- |
-| Wheel-spinning | six runs in a row with no change to the program | Reassure, Encourage Testing (Diagnose) |
-| Resilience | a real edit after four or more unchanged runs | Evidence-Based Praise |
-| Explorer | one run changes 13 or more blocks | Encourage Testing (Diagnose) |
-| Step-by-Step | a steady run of small edits, six on most playgrounds and five on Coral Reef Cleanup | Evidence-Based Praise |
-| Inactive | no events for four minutes, again every ten minutes while it lasts | Reassure, Question |
+| Wheel-spinning | Six unchanged reruns. A subsequent edit resets the alert. | Reassure and Encourage Testing (Diagnose) |
+| Resilience | An edit after at least four unchanged reruns | Evidence-Based Praise |
+| Explorer | An edit distance of 13 or more in one comparison | Encourage Testing (Diagnose) |
+| Step-by-Step | Six successive edits by default, five on Reef. An unchanged rerun resets the count. | Evidence-Based Praise |
+| Inactive | Four minutes without events. Repeat every ten minutes while idle. | Reassure and Question |
 
-Each trigger fires once per run in a session. `TRIGGER_DISABLED` names trigger types the daemon
-still finds and keeps but doesn't act on, like `inactive,explorer`.
+The engine defines thresholds in `learner_models/constants.py`.
+Use `TRIGGER_DISABLED` to record selected types without sending messages, for example `inactive,explorer`.
+See [timing and other settings](../guides/configuration.md#check-ins).
 
-## How A Check-In Is Written
+## How a check-in is written
 
-It goes through the same pipeline as a question ([How A Reply Is Made](how-a-reply-is-made.md)),
-with the trigger's feedback classes and no question. The model gets a neutral fact about what the
-student did, like "The student keeps running the same program without changing any blocks." It
-never gets the trigger's name, which once leaked into replies.
+The [reply logic](how-a-reply-is-made.md) uses the trigger's feedback classes and a plain description of the behavior.
+It omits the trigger name and skips question classification.
 
-A researcher's settings for that student, saved from the research view, apply to their check-ins
-too. Check-in tokens count toward the site's daily ceiling.
+Saved research settings for that student apply. Check-ins appear in both chat histories.
+Their tokens count toward the site's daily total.

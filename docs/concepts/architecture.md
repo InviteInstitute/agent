@@ -1,73 +1,63 @@
 # Architecture
 
-The agent is a FastAPI server with its own Postgres, and a React page that nginx serves. On the
-INVITE server they run at agent.inviteai.org.
+[agent.inviteai.org](https://agent.inviteai.org/) serves a React page through nginx.
+The page embeds a coding space and calls a FastAPI server. The Agent has its own PostgreSQL database.
+It reads ZANY program events from INVITE's fork of ATLAS.
 
 ```mermaid
-flowchart LR
-    page["Agent page<br/>React, client/"] -- "/v1" --> api["API<br/>FastAPI, server/"]
-    api --> pg[("Postgres<br/>agent")]
-    api -. "read-only" .-> hub["Invite Institute Hub"]
-    api -. "read-only" .-> atlas[("ATLAS-invite<br/>log store")]
-    api <--> llm["NCSA Lumen"]
-    page --> frame["Frame<br/>VEXcode VR or ZANY"]
-    page --> tutor["3D tutor<br/>avatar/"]
+flowchart TB
+    accTitle: Agent services
+    accDescr: The browser calls the API. The API reads the Hub or the study log, stores events and chat in PostgreSQL and calls the model.
+    web["Chat and tutor"] -->|/v1| api["Agent API"]
+    source[("Hub or ZANY<br/>program logs")] -->|Read only| api
+    api <--> db[("Agent database")]
+    api <--> llm["Language model"]
 ```
 
-## The Parts
+## The parts
 
-| Path | What is there |
+| Path | Responsibility |
 | --- | --- |
-| `server/agent/api.py` | the `/v1` routes |
-| `server/agent/app.py` | the app, the Turnstile gate, `/healthz` and the background threads |
-| `server/agent/environments/` | one module per environment, with its frame, its log source and its playgrounds |
-| `server/agent/situation.py` | the measurements, and the facts in words for the prompt |
-| `server/agent/pedagogy.py` | feedback classes, question types and the prompt |
-| `server/agent/feedback.py` | the one pipeline that questions and check-ins share |
-| `server/agent/checkins.py` | the check-in daemon |
-| `server/agent/speech.py` | the tutor's voice and spoken questions |
-| `server/agent/study.py` | ATLAS's study tickets |
-| `server/agent/gate.py` | the Turnstile gate and the token budgets |
-| `server/vendor/agent-lm-packages` | the shared learner-model engine (a git submodule) |
-| `server/migrations/` | the schema, applied when the API starts |
-| `client/` | the page, in React, dressed like ZANY and VEXcode VR |
-| `avatar/` | the 3D tutor's page, and where its Unity build is installed |
+| `server/agent/app.py` and `api.py` | Startup, health checks and [API routes](../reference/api.md) |
+| `server/agent/environments/` | [Coding spaces](environments.md), student keys, log readers and playgrounds |
+| `server/agent/situation.py` | Measures from the current playground |
+| `server/agent/pedagogy.py` and `feedback.py` | Feedback rules, question types and [replies](how-a-reply-is-made.md) |
+| `server/agent/checkins.py` | [Automatic check-ins](check-ins.md) |
+| `server/agent/speech.py` | Spoken questions and replies |
+| `server/agent/study.py` and `gate.py` | Study tickets, Turnstile and token limits |
+| `server/vendor/agent-lm-packages` | Shared learner-model engine, pinned as a Git submodule |
+| `server/migrations/` | Database changes applied at container startup |
+| `client/` and `avatar/` | React page and Unity tutor |
 
-## What Runs In The Background
+## What runs in the background
 
-When the API starts, it checks `ENVIRONMENTS` names only environments it knows, so a typo fails
-the start and not the first request. Then it starts these threads.
+At startup, the API validates `ENVIRONMENTS` and warms up the tutor's voice.
+A watcher for each enabled ZANY environment listens for deletions and checks hourly for missed notices.
+The check-in thread runs only when enabled.
 
-- A watcher for each ZANY environment, which listens for ATLAS's deletions and checks once an hour
-  for any it missed.
-- The check-in daemon, when `CHECKINS_ENABLED` is on. [Check-Ins](check-ins.md) explains it.
-- A warm-up of the tutor's voice, so the first student doesn't wait a second for it.
+## What the Agent keeps
 
-## What The Agent Keeps
+The database identifies a student by `(environment, student_key)`.
 
-A student is `(environment, student_key)`. [Environments](environments.md) says how each one
-makes the key.
-
-| Table | What it holds |
+| Table | Contents |
 | --- | --- |
-| `events` | each student's learner logs, copied from their environment's source. A record read twice is kept once. |
-| `ingest_cursors` | where to resume reading each source |
-| `messages` | the chat. Agent replies keep the situation, prompt, model, settings and tokens that made them. |
-| `ratings` | thumbs and notes on replies |
-| `triggers` | behavior triggers the daemon found, each kept once |
-| `llm_usage` | one row per LLM call, for the token budgets |
-| `agent_settings` | a researcher's settings for a student's check-ins |
-| `schema_migrations` | which migrations have run |
+| `events` | Deduplicated copies of program events |
+| `ingest_cursors` | Resume point for each source |
+| `messages` | Questions, replies and check-ins. Generated replies include the situation, prompt, model, settings and token use. |
+| `ratings` | Thumbs and optional notes |
+| `triggers` | Detected behaviors and links to any check-in |
+| `llm_usage` | Model usage for token limits |
+| `agent_settings` | Settings for a student's check-ins |
+| `schema_migrations` | Applied migrations |
 
-Researchers' chats stay apart from students'. A message's `chat` is `student` or `research`, so an
-experiment never becomes part of the chat a student's reply reads.
+The `chat` field separates student and research turns. Both histories include automatic check-ins.
+The Agent never reads Notebook entries. See [study deletion](atlas-study.md#deleting-a-student).
 
-## The Gate
+## The gate
 
-The agent has no login. Before any `/v1` call, a browser solves a Cloudflare Turnstile check once,
-and the server remembers it in a signed cookie for 12 hours. A study student's ticket from ATLAS
-passes the gate too, since ATLAS signed them in.
+Turnstile checks the browser and sets a signed cookie for 12 hours.
+A valid study ticket can also pass the gate. The standalone form identifies a student by the supplied codes.
+The research view uses the same browser check. It grants no role in INVITE's ATLAS.
 
-That cookie is also the browser session the token budget counts against. By default a session may
-spend 150,000 LLM tokens and the whole site 3,000,000 a day, check-ins included.
-[Configuration](../guides/configuration.md#the-gate-and-the-budgets) has the settings.
+By default, requests can spend 150,000 tokens per browser session and 3,000,000 across the site in 24 hours.
+Check-ins count toward the site total. See [gate and budget settings](../guides/configuration.md#the-gate-and-the-budgets).

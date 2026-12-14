@@ -1,28 +1,22 @@
 # Quickstart
 
-This runs the agent on your machine with a sample VEXcode VR session, then asks it a question. It
-takes about ten minutes, most of it installing.
+Run the Agent on a development machine with Docker Compose, [uv](https://docs.astral.sh/uv/), Node 24 and an approved OpenAI-compatible endpoint.
+Use the sample session below. Leave live log credentials blank and check-ins off.
 
-You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and an LLM. Any OpenAI-compatible
-endpoint works, a local [Ollama](https://ollama.com) included.
-
-## Start It
+## Start it
 
 ```bash
 git clone --recurse-submodules https://github.com/InviteInstitute/agent
 cd agent
-cp .env.example .env        # set POSTGRES_PASSWORD and the LLM
-make install                # the server in server/.venv, and the client
-make dev                    # Postgres, the API on :8005 and the client on :5173
+cp .env.example .env
 ```
 
-`make dev` uses `compose.override.yml`, which turns the Turnstile check off and reloads the API
-and the client as you edit.
+Set `POSTGRES_PASSWORD`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `NAVIGATOR_MODEL` in `.env`.
+Keep `ENVIRONMENTS=vexcode-vr` for the sample. Never commit the file.
 
-For an Ollama on your machine, set these in `.env`, with a model you have pulled. The API runs in
-a container, so it reaches your machine as `host.docker.internal`, which `compose.override.yml`
-maps to the host. On Linux, Ollama listens on 127.0.0.1 only, so start it with
-`OLLAMA_HOST=0.0.0.0 ollama serve` for the container to reach it.
+For local [Ollama](https://ollama.com), use a model you have pulled.
+The API container must be able to reach the host service through `host.docker.internal`.
+A service bound only to the host's loopback address may be unreachable from Docker on Linux.
 
 ```bash
 OPENAI_BASE_URL=http://host.docker.internal:11434/v1
@@ -30,22 +24,30 @@ OPENAI_API_KEY=ollama
 NAVIGATOR_MODEL=qwen3:8b
 ```
 
-## Ask About A Sample Session
-
-The tests ship with real sessions from VEXcode VR. Load one and ask about it.
-
 ```bash
-cd server
-DATABASE_URL=postgresql://agent:$POSTGRES_PASSWORD@127.0.0.1:5435/agent \
-  .venv/bin/python -m agent load vexcode-vr tests/fixtures/vexcode_vr/01_error_flagging_a.ndjson
-curl -s -X POST localhost:8005/v1/vexcode-vr/students/fixture_01_1/turns \
-  -H 'content-type: application/json' -d '{"message": "why does my robot not move?"}'
+make install
+make dev
 ```
 
-The reply comes back with the question type and the feedback classes the agent picked. Open
-<http://localhost:5173>, sign in as `fixture_01_1` and the chat shows the same turn.
+The development override starts PostgreSQL on port 5435, the API on 8005 and the client on 5173.
+It enables reload and disables Turnstile. Keep this setup local.
+
+## Ask about a sample session
+
+From the repository root in a second terminal, load the test fixture into the development database.
+
+```bash
+docker compose cp server/tests/fixtures/vexcode_vr/01_error_flagging_a.ndjson api:/tmp/sample.ndjson
+docker compose exec -T api python -m agent load vexcode-vr /tmp/sample.ndjson
+curl -fsS http://127.0.0.1:8005/v1/vexcode-vr/students/fixture_01_1/turns \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Why does my robot not move?"}'
+```
+
+Check the response for a reply, question type and feedback classes.
+Open <http://localhost:5173>, enter `fixture_01_1` and select **Start chat**. The same exchange should appear.
 
 ## Next
 
-- [Development](guides/development.md) has the tests, the lint and how a change ships.
-- [Configuration](guides/configuration.md) lists every setting in `.env`.
+Use `make down` to stop the stack. See [development](guides/development.md) for tests and
+[configuration](guides/configuration.md) for server settings.

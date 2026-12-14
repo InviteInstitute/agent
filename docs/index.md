@@ -1,56 +1,48 @@
 ---
-description: A tutor that sits on top of a student's block-based coding space and gives short hints grounded in what their robot actually did.
+description: Use the INVITE Agent to ask for a hint in ZANY or VEXcode VR. See how the tutor uses program logs.
 ---
 
 # INVITE Agent
 
-The INVITE Agent is a tutor for middle school students who code robots in block-based
-environments. Its page frames the student's coding space and floats a chat on top of it. When a
-student asks for help, or looks stuck, the agent reads what their code and their robot are
-actually doing and gives one short, specific hint.
+The [INVITE Agent](https://agent.inviteai.org/) gives middle school students hints as they code a robot.
+It uses the student's program and recent runs to suggest one thing to try.
 
-It runs at [agent.inviteai.org](https://agent.inviteai.org).
-
-![ZANY with the INVITE Agent's chat on the right, the 3D tutor beside it and a check-in in the chat](images/agent.webp)
+![ZANY with a check-in in the chat and the 3D tutor on the right](images/agent.webp)
 
 ```mermaid
-flowchart LR
-    student["Student coding<br/>in the frame"] --> source[("Log source<br/>Invite Hub or ATLAS")]
-    source -. "read-only" .-> api["Agent API"]
-    api --> pg[("Postgres<br/>events and chat")]
-    api <--> llm["LLM<br/>NCSA Lumen"]
-    api --> page["Agent page<br/>chat and tutor"]
+flowchart TB
+    accTitle: How the tutor uses program logs
+    accDescr: The Agent combines a question with program events and asks a language model for a short hint. It keeps a copy of the events and chat.
+    logs[("Program logs")] -->|Read only| api["Agent"]
+    student["Question"] --> api
+    api --> db[("Events and chat")]
+    api --> model["Language model"]
+    model --> page["Hint in chat"]
 ```
 
-## Where It Works
+## Where it works
 
-Each site picks which environments it serves. All of them log in VEXcode VR's format, so the
-measurements, the pedagogy and the chat are the same in each. Only the log source differs.
+The site chooses which [environments](concepts/environments.md) to offer.
+INVITE's fork of ATLAS can open the Agent inside a study.
 
-| Environment | What the page frames | Where the student's logs come from |
+| Coding space | How to start | Program logs |
 | --- | --- | --- |
-| VEXcode VR | `research-vr.vex.com` | the Invite Institute Hub |
-| ZANY | `vr.inviteai.org`, with the student's class and ID in the link | ATLAS-invite's link records |
-| ZANY in an ATLAS study | `zany.inviteai.org/play/` for the student's study session | ATLAS-invite's study logs |
+| VEXcode VR | Use the same student ID in the Agent and VEXcode VR. | INVITE Institute Hub |
+| ZANY | Enter the class code and student ID. | Link records in INVITE's ATLAS |
+| [ZANY in a study](concepts/atlas-study.md) | Open the assigned activity from the study. | Study logs in INVITE's ATLAS |
 
-In an ATLAS study nobody signs in. A researcher ticks "With the INVITE Agent" on a student, and
-ATLAS opens the agent for them with a signed ticket.
-[ZANY In An ATLAS Study](concepts/atlas-study.md) has the details.
+## What a student gets
 
-## What A Student Gets
+Type a question or press **Help**. The tutor can also take spoken questions, read replies aloud and
+[check in](concepts/check-ins.md) when those features are available.
+The server keeps the chat for the session. Reloading restores it.
 
-- A reply to any question they type or say, or to the Help button, in at most two short sentences.
-- A check-in when they seem stuck, idle or on a good run, without having to ask.
-- A 3D tutor that says each reply out loud. They can hide it.
-- Their chat back after a reload, since the server keeps it.
+The Agent reads program events. It has no reader for Engineering Notebook reflections.
+See [what the Agent keeps](concepts/architecture.md#what-the-agent-keeps).
 
-Every reply is kept with the situation, prompt, model and settings that produced it, so research
-can always see why the agent said what it said!
+## Where to go next
 
-## Where To Go Next
-
-- [Quickstart](quickstart.md) runs the agent on your machine and asks it about a sample session.
-- [How A Reply Is Made](concepts/how-a-reply-is-made.md) walks through the pipeline.
-- [Using The Agent](guides/using-the-agent.md) shows what students and researchers see.
-- [Configuration](guides/configuration.md) lists every setting.
-- [API Reference](reference/api.md) lists the routes.
+- [Use the chat and research controls](guides/using-the-agent.md).
+- [Try a sample session locally](quickstart.md).
+- [Trace a reply](concepts/how-a-reply-is-made.md).
+- [Configure the server](guides/configuration.md) or [look up an API route](reference/api.md).
