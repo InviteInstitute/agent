@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff, LifeBuoy, LogOut, Minus, Volume2, VolumeX } from "lucide-react";
 import { api, onPath, readStored, setStudyTicket, studyStudent, writeStored } from "./api.js";
 import Avatar, { avatarInstalled } from "./Avatar.jsx";
+import CastleTest, { CASTLE_TEST } from "./CastleTest.jsx";
 import Chat from "./Chat.jsx";
 import { CheckinNote, EdgeTab } from "./Edge.jsx";
 import Panel, { SHORT_WINDOW } from "./Panel.jsx";
@@ -31,12 +32,18 @@ export const fromServer = (m) => ({
 });
 
 export default function App() {
+  const [castleTest] = useState(
+    () =>
+      onPath("research") &&
+      new URLSearchParams(window.location.search).get("preset") === "castle-gemma",
+  );
+  const studentKey = castleTest ? "agent:castle-test" : STUDENT_KEY;
   const [site, setSite] = useState(null);
   const [siteError, setSiteError] = useState("");
   // At /study the student is whoever ATLAS's ticket names. Anywhere else, a reload keeps the
   // student this tab signed in.
   const [student, setStudent] = useState(() => {
-    if (!onPath("study")) return readStored(sessionStorage, STUDENT_KEY, null);
+    if (!onPath("study")) return readStored(sessionStorage, studentKey, null);
     const named = studyStudent();
     setStudyTicket(named?.ticket ?? null);
     return named;
@@ -46,8 +53,8 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState("");
   const [busy, setBusy] = useState(false);
-  // /research opens on the Research view, since that is what the team comes there for.
-  const [view, setView] = useState(() => (onPath("research") ? "research" : "chat"));
+  const [research] = useState(() => onPath("research") && !castleTest);
+  const [view, setView] = useState(() => (research ? "research" : "chat"));
   const [settings, setSettings] = useState(() => ({
     ...PRODUCTION_SETTINGS,
     ...readStored(localStorage, SETTINGS_KEY, {}),
@@ -71,9 +78,8 @@ export default function App() {
   const [hush, setHush] = useState(0);
   const [voiceError, setVoiceError] = useState("");
 
-  const [research] = useState(() => onPath("research"));
   // Research settings only ever apply in research mode, so a student never gets them.
-  const overrides = research ? overridesFor(settings, config) : null;
+  const overrides = castleTest ? CASTLE_TEST : research ? overridesFor(settings, config) : null;
   const custom = research && JSON.stringify(settings) !== JSON.stringify(PRODUCTION_SETTINGS);
   const chat = overrides ? "research" : "student";
 
@@ -83,7 +89,9 @@ export default function App() {
     api.environments().then(setSite, (error) => setSiteError(error.message));
   }, []);
 
-  useEffect(() => writeStored(localStorage, SETTINGS_KEY, settings), [settings]);
+  useEffect(() => {
+    if (research) writeStored(localStorage, SETTINGS_KEY, settings);
+  }, [settings, research]);
   useEffect(() => writeStored(localStorage, MUTED_KEY, muted), [muted]);
   useEffect(() => writeStored(localStorage, TUTOR_KEY, tutorShown), [tutorShown]);
   useEffect(() => {
@@ -112,7 +120,7 @@ export default function App() {
       setSignInError("");
       try {
         const data = await api.signIn(who, chat);
-        if (!who.ticket) writeStored(sessionStorage, STUDENT_KEY, who);
+        if (!who.ticket) writeStored(sessionStorage, studentKey, who);
         setStudent(who);
         setSession({ frame: data.frame, sessionId: data.session_id, playground: data.playground });
         setMessages(data.messages.map(fromServer));
@@ -126,14 +134,14 @@ export default function App() {
       } catch (error) {
         setSignInError(error.message);
         if (error.status === 404 || error.status === 400) {
-          writeStored(sessionStorage, STUDENT_KEY, null);
+          writeStored(sessionStorage, studentKey, null);
           setStudent(null);
         }
       } finally {
         setSigningIn(false);
       }
     },
-    [chat],
+    [chat, studentKey],
   );
 
   // A reload signs the same student back in and shows their chat again.
@@ -177,7 +185,7 @@ export default function App() {
   }, [live, student]);
 
   const signOut = () => {
-    writeStored(sessionStorage, STUDENT_KEY, null);
+    writeStored(sessionStorage, studentKey, null);
     setStudent(null);
     setSession(null);
     setMessages([]);
@@ -445,6 +453,8 @@ export default function App() {
               <div className="sign-in">
                 <Spinner label="Finding your session…" />
               </div>
+            ) : castleTest ? (
+              <CastleTest onSignIn={signIn} pending={signingIn} error={signInError} />
             ) : (
               <SignIn
                 environments={site.environments}
@@ -473,7 +483,13 @@ export default function App() {
               onSend={ask}
               onRate={rate}
               busy={busy}
-              customNote={overrides ? `Custom agent: ${describeOverrides(overrides)}.` : ""}
+              customNote={
+                castleTest
+                  ? "Gemma 4 · Castle Crasher+ level 1 test"
+                  : overrides
+                    ? `Custom agent: ${describeOverrides(overrides)}.`
+                    : ""
+              }
               notice={voiceError}
               composerExtra={
                 site.voice && canRecord() ? (

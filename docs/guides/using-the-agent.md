@@ -29,6 +29,15 @@ Reloading returns to the session's chat. Keep names and private details out of q
 
 ## For researchers
 
+[Try Gemma 4 in Castle Crasher+](https://agent.inviteai.org/research?preset=castle-gemma).
+Select **Start Castle test** and run a level 1 program in ZANY. Ask a question and open **Prompt**
+below the answer to inspect the observations from the playground experiments. The
+`{castle_context}` placeholder stays empty outside ZANY Castle Crasher+ level 1.
+
+The test creates a fresh ZANY class for Test01. The usual logging applies. Gemma answers
+questions and check-ins for that test identity. Reload to resume, or sign out to start a new
+test. The link leaves your usual sign-in and saved research settings alone.
+
 Use a test identity in the [research view](https://agent.inviteai.org/research).
 **Chat** and **Research** switch views. The research page uses the Agent's [site gate](../concepts/architecture.md#the-gate).
 It has no separate researcher sign-in.

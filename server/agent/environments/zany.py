@@ -133,6 +133,19 @@ CASTLE = Playground(
     progress=lambda p: round(min(number(p, "weight_cleared") / CASTLE_FULL_CLEAR_KG, 1.0) * 100, 2),
 )
 
+# Observations from paired level 1 runs in ZANY a4f2062. Only a research
+# template requesting {castle_context} receives these observations.
+CASTLE_MANUAL = """Castle Crasher+ level 1 experiments
+In the program, anddontwait_mutator=true means “and don't wait” is on.
+- The robot starts facing left on the overhead map. From that start, a quarter turn right points up, a quarter turn left points down, and a half turn points right. Forward follows the robot's nose. Ask which way it faces just before the drive.
+- With ‘and don't wait’ selected on a drive, an immediate turn can take over before the robot moves. With that option off, the robot finished driving before turning. Ask the student to compare when the turn starts.
+- Touching or pushing a piece can leave the score at zero. The score counts weight cleared from the island. Watch whether a piece moves far enough to go over the edge.
+- A piece can keep moving after the robot stops. It can still count toward the final score if it clears during that time.
+- Falling in water ends the run and can interrupt a drive. A fall can leave a positive score or zero. Try changing only the distance of the last drive and watch where the robot stops relative to the edge.
+- Identical drives from reset cleared different weights in two trials. The robot ended in the same place, but the pieces did not all clear the same way. Never guarantee a score or assume the student changed the program.
+- On the same approach, the robot picked up the plow with the magnet set to boost and held nothing without boost. With boost on a different route, the magnet stayed empty. Drop released a held plow. Check both the route and the magnet setting."""
+
+
 CORAL_REEF = Playground(
     name="Coral Reef Cleanup",
     task=(
