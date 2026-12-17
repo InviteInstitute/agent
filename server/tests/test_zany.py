@@ -195,3 +195,23 @@ def test_records_are_parsed_by_the_shared_parser():
     row = zany.parse_records([(record(1), "1")], zany.ENVIRONMENT)[0][0]
     assert row["student_key"] == "room-4:s01" and row["playground"] == "Castle Crasher+"
     assert uuid.UUID(row["session_id"])
+
+
+def test_castle_manual_is_opt_in_and_scoped_to_level_one(store, client, fake_llm):
+    fake = fake_llm("2", "Look at the turn.", "2", "Try again.", "2", "Look again.")
+    url = "/v1/zany/students/S01/turns?class_code=room-4"
+    overrides = {"model": "gemma-4-31b-it", "prompt_template": "{castle_context} {student_message}"}
+    request = {"message": "Why?", "overrides": overrides}
+    keep(store, *a_castle_run())
+    reply = client.post(url, json=request).json()["reply"]
+    assert reply["model"] == "gemma-4-31b-it"
+    assert "Identical drives" in reply["prompt"]
+    assert "1200 kg" in reply["prompt"]
+    assert all(call["model"] == "gemma-4-31b-it" for call in fake.calls)
+    client.post(url, json={"message": "Why?"})
+    assert "Identical drives" not in fake.prompts[-1]
+    keep(
+        store,
+        record(10, event="playgroundData", playgroundData={"parameters": {"difficulty_level": 2}}),
+    )
+    assert client.post(url, json=request).json()["reply"]["prompt"].strip() == "Why?"

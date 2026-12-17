@@ -598,3 +598,49 @@ describe("inside an ATLAS study", () => {
     expect(screen.queryByLabelText("Student ID")).toBeNull();
   });
 });
+
+it("uses a separate ZANY identity, Gemma and the Castle prompt only on the test link", async () => {
+  const student = { environment: "vexcode-vr", studentId: "S01", classCode: "" };
+  const settings = JSON.stringify({ model: "some-other-model" });
+  sessionStorage.setItem("agent:student", JSON.stringify(student));
+  localStorage.setItem("agent:settings", settings);
+  const calls = serve({
+    "GET /v1/environments": [200, { environments: [VEX, ZANY] }],
+    "GET /v1/zany/students/Test01": [
+      200,
+      signedIn({ environment: "zany", student_id: "Test01", playground: "Castle Crasher+" }),
+    ],
+    "PUT /v1/zany/students/Test01/settings": [204, null],
+    "POST /v1/zany/students/Test01/turns": [
+      200,
+      {
+        session_id: "abc",
+        reply: { body: "Watch the turn.", model: "gemma-4-31b-it", prompt: "Experiment" },
+      },
+    ],
+    "GET /v1/vexcode-vr/students/S01": [200, signedIn()],
+  });
+  window.history.replaceState(null, "", "/research?preset=castle-gemma");
+  const user = userEvent.setup();
+  const first = render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Start Castle test" }));
+  await user.type(await screen.findByLabelText("Message"), "Why did it turn?{Enter}");
+  await screen.findByText("Watch the turn.");
+  const turn = calls.find((c) => c.path.endsWith("/turns"));
+  expect(turn.query.class_code).toMatch(/^gemma-/);
+  expect(turn.body.overrides.model).toBe("gemma-4-31b-it");
+  expect(turn.body.overrides.prompt_template).toContain("{castle_context}");
+  expect(calls.find((c) => c.path.endsWith("/settings")).body.overrides).toEqual(
+    turn.body.overrides,
+  );
+  expect(calls.find((c) => c.path.endsWith("Test01")).query.chat).toBe("research");
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(localStorage.getItem("agent:settings")).toBe(settings);
+  expect(JSON.parse(sessionStorage.getItem("agent:student"))).toEqual(student);
+  first.unmount();
+  window.history.replaceState(null, "", "/?preset=castle-gemma");
+  render(<App />);
+  await screen.findByLabelText("Message");
+  expect(calls.find((c) => c.path.endsWith("S01")).query.chat).toBe("student");
+  expect(calls.filter((c) => c.path.endsWith("/settings")).at(-1).body.overrides).toBeNull();
+});

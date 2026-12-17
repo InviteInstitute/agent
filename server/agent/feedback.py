@@ -12,7 +12,7 @@ import logging
 from dataclasses import asdict, dataclass, field
 
 from agent import config, db, llm
-from agent.environments import Environment, Playground
+from agent.environments import Environment, Playground, zany
 from agent.events import Event
 from agent.pedagogy import (
     PROMPT_TEMPLATE,
@@ -29,6 +29,7 @@ from agent.situation import (
     current_stretch,
     describe,
     has_active_run,
+    latest_parameters,
     snapshot,
 )
 
@@ -144,8 +145,18 @@ def generate(
     question = (
         classify(student_message, model, environment.tool, spent) if student_message else None
     )
+    template = settings.prompt_template or PROMPT_TEMPLATE
+    if "{castle_context}" in template:
+        context = ""
+        if environment is zany.ENVIRONMENT and playground is zany.CASTLE:
+            results = latest_parameters(current_stretch(events))
+            if results.get("difficulty_level") == 1:
+                context = zany.CASTLE_MANUAL
+                if isinstance(weight := results.get("weight_cleared"), (int, float)):
+                    context += f"\nMeasured weight cleared in the latest run: {weight} kg."
+        template = template.replace("{castle_context}", context)
     prompt = build_prompt(
-        template=settings.prompt_template or PROMPT_TEMPLATE,
+        template=template,
         tool=environment.tool,
         task=playground.task,
         blocks=playground.blocks,
